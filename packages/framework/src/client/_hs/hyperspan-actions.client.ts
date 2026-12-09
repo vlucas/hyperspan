@@ -67,6 +67,14 @@ window.customElements.define('hs-action', HSAction);
 
 let actionDelegationInitialized = false;
 
+/**
+ * Set while a `data-confirm` dialog is open, and until the next task after it closes.
+ * The click that dismisses `window.confirm()` lands on the submit button and submits
+ * again. The document listener stays attached so that submit cannot post on its own,
+ * and this set tells the listener to ignore it.
+ */
+const confirmDismissSubmits = new WeakSet<HTMLFormElement>();
+
 /** One document-level handler so morphs never leave forms without listeners or stack duplicates. */
 function initHSActionFormDelegation() {
   if (actionDelegationInitialized) {
@@ -88,6 +96,10 @@ function initHSActionFormDelegation() {
       }
 
       e.preventDefault();
+
+      if (confirmDismissSubmits.has(form)) {
+        return;
+      }
 
       const url = hsAction.getAttribute('url') || '';
       if (url) {
@@ -117,7 +129,16 @@ function formSubmitToRoute(form: HTMLFormElement) {
   };
 
   if (confirmMessage) {
-    const confirmed = window.confirm(confirmMessage);
+    confirmDismissSubmits.add(form);
+    let confirmed = false;
+    try {
+      confirmed = window.confirm(confirmMessage);
+    } finally {
+      // The click that closes the dialog submits once more before the next task.
+      setTimeout(() => {
+        confirmDismissSubmits.delete(form);
+      }, 0);
+    }
     if (!confirmed) {
       return;
     }
